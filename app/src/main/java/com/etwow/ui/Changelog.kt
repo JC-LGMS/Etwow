@@ -12,6 +12,14 @@ data class ChangelogEntry(
 
 val CHANGELOG = listOf(
     ChangelogEntry(
+        version = "0.21",
+        date = "05/12/2026 23:26",
+        items = listOf(
+            "Recherche Bluetooth : le scan filtre à nouveau sur les services ETWOW. Android arrête un scan sans filtre dès que l'écran s'éteint : la reconnexion ne se faisait plus téléphone en poche (régression de la 0.19).",
+            "Un modèle qui n'annoncerait que son nom, sans le service ETWOW, ne serait plus détecté ; aucun appareil de ce type n'a été constaté.",
+        ),
+    ),
+    ChangelogEntry(
         version = "0.20",
         date = "27/11/2026 00:32",
         items = listOf(

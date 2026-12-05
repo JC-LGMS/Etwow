@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.BroadcastReceiver
@@ -18,6 +19,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import com.etwow.data.Connection
 import com.etwow.protocol.EtwowProtocol
@@ -186,8 +188,8 @@ class BleScooterTransport(
             scanning = true
         }
         listener.onConnection(Connection.Connecting, null, null)
-        // Sans filtre de service : un modèle récent peut n'annoncer que son nom. On trie dans le
-        // callback. Rapide 30 s, puis économique.
+        // Filtré sur les UUID ETWOW : Android arrête un scan sans filtre dès que l'écran
+        // s'éteint. Rapide 30 s, puis économique.
         startScan(ScanSettings.SCAN_MODE_LOW_LATENCY)
         scanModeJob?.cancel()
         scanModeJob = scope.launch {
@@ -199,9 +201,14 @@ class BleScooterTransport(
     }
 
     private fun startScan(mode: Int) {
+        // Filtre obligatoire : un scan sans filtre est arrêté par Android dès que l'écran
+        // s'éteint (doc BluetoothLeScanner), donc plus de reconnexion téléphone en poche.
+        val filters = listOf(SERVICE_ETWOW, SERVICE_GTSPORT).map {
+            ScanFilter.Builder().setServiceUuid(ParcelUuid(it)).build()
+        }
         try {
             adapter?.bluetoothLeScanner
-                ?.startScan(null, ScanSettings.Builder().setScanMode(mode).build(), scanCallback)
+                ?.startScan(filters, ScanSettings.Builder().setScanMode(mode).build(), scanCallback)
                 ?: failScan("scanner indisponible")
         } catch (e: SecurityException) {
             failScan("scan refusé (${e.message})")
@@ -247,7 +254,7 @@ class BleScooterTransport(
         }
     }
 
-    /** Nom annoncé ou UUID de service : un modèle récent peut n'annoncer que son nom. */
+    /** Nom annoncé ou UUID de service. */
     private fun isScooter(result: ScanResult, name: String?): Boolean {
         if (name != null && isScooterName(name)) return true
         val uuids = result.scanRecord?.serviceUuids ?: return false

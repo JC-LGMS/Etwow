@@ -246,7 +246,8 @@ L'application officielle choisit le format d'après le **nom** de l'appareil
 - Implémentation : `EtwowProtocol.newFrame/lockNew/lightOnNew/setModeNew`, `isNewFrame` (signature +
   XOR), `decodeNew` (les deux trames sont ramenées à l'octet de statut commun 0x80/0x20/0x10/mode).
   `ScooterService` bascule sur le nouveau format dès que le nom de l'appareil ou la première trame
-  le montrent ; le scan accepte les préfixes de noms et la caractéristique `FF04`.
+  le montrent ; le scan filtre sur `FFE0`/`FF00` et la caractéristique `FF04` est acceptée en
+  lecture.
 - **Non vérifié sur matériel** : aucun appareil de ce type n'a été testé ; le *simulateur* sait
   parler ce format (`Réglages` → « Simulateur, nouveau protocole » → `TK-SIM`), ce qui permet de
   vérifier décodage, commandes et UI sur l'émulateur.
@@ -303,12 +304,14 @@ L'application officielle choisit le format d'après le **nom** de l'appareil
 
 - Démarrer le service quand l'application s'ouvre si l'auto-connexion est activée ; un
   `BOOT_COMPLETED` peut le relancer après un redémarrage du téléphone (à vérifier selon l'API 37).
-- Scan `BluetoothLeScanner` **sans filtre de service** : un résultat est accepté si le nom annoncé
-  porte un préfixe connu (`E-TWOW`, `GTSport`, `BR2262e-s`, `TK`, `ET-WOW`) **ou** s'il annonce le
-  service `FFE0`/`FF00`. Un modèle récent peut n'annoncer que son nom : un filtre de service le
-  rendait invisible. Rapide (`SCAN_MODE_LOW_LATENCY`) 30 s puis `SCAN_MODE_LOW_POWER`, sinon une
-  trottinette éteinte vide la batterie. Au premier résultat,
-  `connectGatt(..., autoConnect = false)` pour aller vite.
+- Scan `BluetoothLeScanner` **filtré sur `FFE0`/`FF00`** : c'est obligatoire pour continuer à
+  scanner écran éteint. La doc `BluetoothLeScanner.startScan` est explicite : « For unfiltered
+  scans, scanning is stopped on screen off ». Sans filtre, plus de reconnexion téléphone en poche
+  (régression 0.19, corrigée en 0.21). Le nom (`E-TWOW`, `GTSport`, `BR2262e-s`, `TK`, `ET-WOW`)
+  reste un critère d'acceptation, pas de découverte : un appareil qui n'annoncerait **que** son nom
+  ne serait pas vu, aucune machine de ce type n'a été constatée. Rapide
+  (`SCAN_MODE_LOW_LATENCY`) 30 s puis `SCAN_MODE_LOW_POWER`, sinon une trottinette éteinte vide la
+  batterie. Au premier résultat, `connectGatt(..., autoConnect = false)` pour aller vite.
 - Après déconnexion : `autoConnect = true` sur la dernière adresse **si elle est stable**, sinon
   nouveau scan avec temporisation (1 s, 2 s, 5 s, 10 s, 30 s max). Le statut GATT 133 est courant :
   fermer le GATT et réessayer.
