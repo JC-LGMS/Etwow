@@ -489,6 +489,10 @@ L'application officielle choisit le format d'après le **nom** de l'appareil
 - Nom complet obligatoire, défini par `androidComponents.onVariants` :
   `Etwow-<version>-release-<date>.apk` (`<date>` = `yyyyMMdd`). Ne jamais livrer
   `app-release.apk`.
+- **À chaque push d'une nouvelle version, générer et publier la release signée**
+  (`gh release create vX.Y <apk>`). Si le tag existe déjà (push de documentation ou de tests),
+  ne pas republier. Le tag reste sur le commit de la version, pas sur un commit de documentation
+  ultérieur.
 - **Ne pas déplacer l'APK hors de `outputs/`** pour le renommer : l'empaquetage incrémental
   reconstruisait alors un APK tronqué. Écrire directement le bon nom, ou copier.
 - `isMinifyEnabled = true` + `proguard-android-optimize.txt`. Garder `proguard-rules.pro` vide
