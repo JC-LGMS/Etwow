@@ -9,7 +9,7 @@ les pièges connus ; `README.md` décrit le produit et le build.
 Application Android compagnon d'une trottinette électrique ETWOW connectée en BLE :
 
 - connexion automatique dès que la trottinette s'allume (service de premier plan) ;
-- tableau de bord : vitesse, batterie, distance depuis l'allumage, odomètre total ;
+- tableau de bord : vitesse, batterie, trip, odomètre total ;
 - commandes : verrouillage/déverrouillage, phare, limite de vitesse ;
 - widget 1×1 : logo + coche verte à 25 km/h (rouge sinon), un appui passe à 25 km/h ;
 - phare automatique 30 min avant le coucher et 30 min après le lever (calcul local, override manuel) ;
@@ -234,8 +234,9 @@ L'application officielle choisit le format d'après le **nom** de l'appareil
 - Le nouveau protocole **transmet le trip** : dans ce cas l'application l'affiche tel quel, sans
   cumul d'écarts (le cumul reste le repli pour l'ancien protocole). Piège : les trames `0C`
   (odomètre seul) ne doivent **pas** déclencher le cumul, sinon elles écrasent le trip transmis une
-  fois par seconde et polluent `savedTrip`. Le trip est persisté à la déconnexion **et au plus une
-  fois par minute** : une mort du processus ne coûte pas plus d'une minute de trajet.
+  fois par seconde et polluent `savedTrip`. Le trip transmis met aussi `savedTrip` à jour. Il est
+  persisté à la déconnexion **et au plus une fois par minute** : une mort du processus ne coûte pas
+  plus d'une minute de trajet. À la déconnexion, le trip affiché est effacé comme le reste.
 - **Bits inconnus** : chaque trame ne porte qu'une partie de l'état. `Telemetry.statusMask` dit
   quels bits sont réellement transmis ; un bit absent reste `null`, jamais `false`. Sans ce masque,
   `0B` (verrou) effaçait le phare et `0C` (phare) effaçait le verrou, et le phare auto renvoyait
@@ -254,9 +255,10 @@ L'application officielle choisit le format d'après le **nom** de l'appareil
 
 ### Pièges de protocole
 
-- **Ne jamais verrouiller en roulant.** Le projet public refuse le verrouillage si la vitesse
-  n'est pas nulle et signale que la trottinette peut s'arrêter brutalement. Désactiver le bouton
-  dès que la vitesse est > 0, et ne jamais mettre un verrou en file d'attente.
+- **Verrouillage en roulant autorisé sur demande explicite (05/12/2026).** Le service ne refuse
+  plus selon la vitesse ; l'UI ouvre une confirmation quand la vitesse est > 0 et rappelle que la
+  trottinette peut s'arrêter brutalement. Ne pas réintroduire un refus silencieux sans redemander
+  à l'utilisateur. Pas de verrou en file d'attente hors connexion.
 - **Les notifications sont la vérité**, pas la réponse d'écriture : une écriture réussie ne prouve
   pas que la trottinette a appliqué l'ordre. Mettre à jour l'UI et le widget seulement après la
   notification correspondante (ou afficher « en attente »).
@@ -327,6 +329,10 @@ L'application officielle choisit le format d'après le **nom** de l'appareil
   descripteur refusée. Sans `Offline` + `scheduleRetry()`, l'écran restait sur « Connexion… » à vie.
 - `onConnectionStateChange` → `close()` systématique avant de recréer ; sinon les ressources
   fuient.
+- **Identité du GATT** : `connect()` ignore un appel si un GATT existe déjà, et chaque callback
+  commence par `if (g !== gatt) return`. Sans ces deux gardes, un second résultat de scan faisait
+  fermer la nouvelle liaison par le callback de l'ancienne (échec intermittent, invisible au
+  simulateur qui ne scanne pas).
 - Le service tourne tant que l'auto-connexion est active. L'utilisateur doit mettre l'application
   en batterie « sans restriction » ; ne pas forcer `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
 - Écouter `BluetoothAdapter.ACTION_STATE_CHANGED` pour reprendre quand le Bluetooth est rallumé.
@@ -365,6 +371,10 @@ L'application officielle choisit le format d'après le **nom** de l'appareil
   2. `BootReceiver` vérifie `BLUETOOTH_CONNECT` avant de démarrer ;
   3. `ScooterService.onCreate` entoure `startForeground` d'un `try/catch (SecurityException)` et
      `stopSelf()` : aucun chemin (widget, réglages, redémarrage) ne doit tuer le processus.
+  4. `MainActivity` appelle **toujours** `requestMissingPermissions()` (localisation et
+     notifications comprises), même si le Bluetooth est déjà accordé, puis démarre le service :
+     avant, un utilisateur ayant déjà accordé le Bluetooth ne recevait plus jamais la permission de
+     localisation, et le phare auto restait à « position inconnue ».
   Reproduction sur l'émulateur : `adb shell pm clear com.etwow` puis lancer l'app — sans
   autorisation accordée, l'ancien code plantait avec la même trace.
 - Vérifier les restrictions de démarrage de service de premier plan en arrière-plan (Android 12+)
@@ -400,7 +410,9 @@ L'application officielle choisit le format d'après le **nom** de l'appareil
 - `SolarTimes` calcule lever/coucher pour la date et la position, dans le fuseau du téléphone
   (`ZonedDateTime`, donc changement d'heure géré). Aucun appel réseau.
 - Position : `LocationManager.getLastKnownLocation` avec `ACCESS_COARSE_LOCATION` ; si absente,
-  réglage manuel de coordonnées ou de ville. Sans position, désactiver le phare auto et le dire.
+  demander un point courant (`getCurrentLocation`, API 30+ ; avant, seul le dernier point connu
+  sert). Il n'y a **pas** de réglage manuel de coordonnées en UI. Sans position, le phare auto
+  affiche « position inconnue » et ne commande rien.
 - Marge de 30 min avant le coucher et après le lever (allumé 30 min avant le coucher, éteint
   30 min après le lever), avec hystérésis : n'envoyer la commande qu'au changement d'état, pas à
   chaque notification.
@@ -517,8 +529,8 @@ L'application officielle choisit le format d'après le **nom** de l'appareil
 
 1. Installer, lancer, activer le simulateur : le tableau de bord affiche vitesse, batterie, trip,
    odo.
-2. Verrouiller à l'arrêt : l'état passe à verrouillé ; à vitesse > 0, le bouton est désactivé et
-   aucune trame n'est envoyée.
+2. Verrouiller à l'arrêt : l'état passe à verrouillé. À vitesse > 0, un appui ouvre une
+   confirmation ; après accord, la trame est envoyée.
 3. Phare on/off, puis chaque limite (6/20/25/42) : la valeur affichée suit la notification.
 4. Widget 1×1 : coche grise hors ligne, rouge hors 25, appui → 25 puis coche verte ; un second
    appui reste à 25 ; hors ligne, l'appui relance la connexion sans mettre l'ordre en attente.

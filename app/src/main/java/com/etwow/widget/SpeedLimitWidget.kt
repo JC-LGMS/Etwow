@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.widget.RemoteViews
 import com.etwow.R
 import com.etwow.data.Connection
@@ -45,9 +44,7 @@ class SpeedLimitWidget : AppWidgetProvider() {
             }
             val views = RemoteViews(context.packageName, R.layout.widget_speed_limit)
             views.setImageViewResource(R.id.widget_dot, check)
-            if (Build.VERSION.SDK_INT >= 31) {
-                views.setContentDescription(R.id.widget_root, context.getString(description))
-            }
+            views.setContentDescription(R.id.widget_root, context.getString(description))
             val set25 = PendingIntent.getForegroundService(
                 context,
                 1,

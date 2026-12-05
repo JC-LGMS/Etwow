@@ -23,7 +23,10 @@ class MainActivity : ComponentActivity() {
         }
         // Le service est un FGS connectedDevice : le démarrer avant l'accord de BLUETOOTH_*
         // fait planter le processus (SecurityException sur targetSdk 34+).
-        if (hasBluetoothPermission()) startIfAutoConnect() else requestMissingPermissions()
+        // Les autres permissions (localisation, notifications) sont redemandées même si le
+        // Bluetooth est déjà accordé, sinon le phare auto restait sans position à vie.
+        requestMissingPermissions()
+        if (hasBluetoothPermission()) startIfAutoConnect()
     }
 
     private fun startIfAutoConnect() {

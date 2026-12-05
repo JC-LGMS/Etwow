@@ -76,9 +76,10 @@ class SimulatedScooterTransport(
         listener.onConnection(Connection.Idle, null, null)
     }
 
-    override fun write(frame: ByteArray) {
+    override fun write(frame: ByteArray): Boolean {
         listener.onLog("→ ${frame.hex()}")
         if (newProtocol) writeNew(frame) else writeOld(frame)
+        return true
     }
 
     private fun writeOld(frame: ByteArray) {
@@ -144,9 +145,7 @@ class SimulatedScooterTransport(
         bytes[3] = 0x0D
         bytes[4] = opcode
         fill(bytes)
-        var xor = 0
-        for (index in 0 until 18) xor = xor xor bytes[index]
-        bytes[18] = xor
+        bytes[18] = EtwowProtocol.xor(bytes, 18)
         bytes[19] = 0x0D
         return ByteArray(20) { bytes[it].toByte() }
     }

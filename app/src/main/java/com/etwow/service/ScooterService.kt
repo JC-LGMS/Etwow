@@ -225,6 +225,7 @@ class ScooterService : Service(), ScooterTransport.Listener {
             it.copy(
                 speedKmh = null,
                 batteryPercent = null,
+                tripKm = null,
                 odoKm = null,
                 statusByte = null,
                 locked = null,
@@ -288,6 +289,11 @@ class ScooterService : Service(), ScooterTransport.Listener {
         // Le nouveau protocole transmet le trip : ne pas le remplacer par un cumul d'odomètre.
         val odo = telemetry.odoKm
         val trip = telemetry.tripKm ?: if (odo != null && !newProtocol) updateTrip(odo) else null
+        // Nouveau protocole : le trip est transmis, on le persiste comme l'ancien cumul.
+        if (telemetry.tripKm != null) {
+            savedTripKm = telemetry.tripKm
+            persistTripSoon()
+        }
         ScooterBus.update { snap ->
             snap.copy(
                 speedKmh = telemetry.speedKmh ?: snap.speedKmh,
@@ -299,7 +305,7 @@ class ScooterService : Service(), ScooterTransport.Listener {
                 lightOn = telemetry.lightOn ?: snap.lightOn,
                 zeroStart = telemetry.zeroStart ?: snap.zeroStart,
                 driveMode = telemetry.driveMode ?: snap.driveMode,
-                mode = telemetry.mode ?: snap.mode,
+                mode = telemetry.speedMode ?: snap.mode,
             )
         }
         checkPending()
@@ -321,13 +327,17 @@ class ScooterService : Service(), ScooterTransport.Listener {
         val previous = lastOdoKm
         lastOdoKm = odo
         savedTripKm = TripMeter.next(savedTripKm, previous, odo)
-        // Une mort du processus ne doit pas coûter plus d'une minute de trajet.
+        persistTripSoon()
+        return savedTripKm
+    }
+
+    /** Une mort du processus ne doit pas coûter plus d'une minute de trajet. */
+    private fun persistTripSoon() {
         val now = SystemClock.elapsedRealtime()
         if (now - tripPersistedAt >= 60_000) {
             tripPersistedAt = now
             persistTrip()
         }
-        return savedTripKm
     }
 
     /** Écrit le trip en préférences : déconnexion, destruction et au plus une fois par minute. */
@@ -368,17 +378,19 @@ class ScooterService : Service(), ScooterTransport.Listener {
             ScooterBus.log("$label impossible : non connecté")
             return false
         }
-        link.write(frame)
+        if (!link.write(frame)) {
+            ScooterBus.log("$label impossible : liaison non prête")
+            return false
+        }
         ScooterBus.log("$label envoyé")
         return true
     }
 
     private fun lock() {
-        val snap = ScooterBus.state.value
-        val speed = snap.speedKmh
-        if (speed == null || speed > 0) {
-            ScooterBus.log("verrouillage refusé : vitesse ${speed ?: "inconnue"}")
-            return
+        // Verrouillage en roulant autorisé sur demande (05/12/2026) : l'UI demande confirmation
+        // quand la vitesse est > 0. La trottinette peut s'arrêter brutalement.
+        ScooterBus.state.value.speedKmh?.takeIf { it > 0 }?.let {
+            ScooterBus.log("verrouillage demandé en roulant (${"%.0f".format(it)} km/h)")
         }
         command(lockFrame(), "verrouillage") { it.locked == true }
     }
@@ -455,7 +467,14 @@ class ScooterService : Service(), ScooterTransport.Listener {
             }
         }
         ScooterBus.update { it.copy(pending = "$label…") }
-        link.write(frame)
+        if (!link.write(frame)) {
+            pending = null
+            pendingJob?.cancel()
+            ScooterBus.log("$label impossible : liaison non prête")
+            ScooterBus.update { it.copy(pending = null) }
+            render()
+            return
+        }
         render()
     }
 
@@ -509,20 +528,39 @@ class ScooterService : Service(), ScooterTransport.Listener {
         }
     }
 
-    /** Position : dernier point connu du téléphone (au plus une fois par minute), sinon mémorisée. */
+    /**
+     * Position : dernier point connu du téléphone (au plus une fois par minute), sinon demande
+     * d'un point courant : sans lui, le phare auto restait mort sur un téléphone jamais localisé.
+     */
     private fun position(): Pair<Double, Double>? {
         val now = SystemClock.elapsedRealtime()
         if (now - positionAt >= 60_000) {
             positionAt = now
-            lastKnownPosition()?.let { (lat, lon) ->
-                if (settings.latitude != lat || settings.longitude != lon) {
-                    settings.latitude = lat
-                    settings.longitude = lon
-                }
-            }
+            val known = lastKnownPosition()
+            if (known != null) savePosition(known.first, known.second) else requestCurrentPosition()
         }
         settings.latitude?.let { lat -> settings.longitude?.let { lon -> return lat to lon } }
         return null
+    }
+
+    private fun savePosition(lat: Double, lon: Double) {
+        if (settings.latitude != lat || settings.longitude != lon) {
+            settings.latitude = lat
+            settings.longitude = lon
+        }
+    }
+
+    private fun requestCurrentPosition() {
+        if (Build.VERSION.SDK_INT < 30) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        val manager = getSystemService(LocationManager::class.java) ?: return
+        runCatching {
+            manager.getCurrentLocation(LocationManager.NETWORK_PROVIDER, null, mainExecutor) { location ->
+                if (location != null) savePosition(location.latitude, location.longitude)
+            }
+        }
     }
 
     private fun lastKnownPosition(): Pair<Double, Double>? {

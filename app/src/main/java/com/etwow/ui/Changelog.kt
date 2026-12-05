@@ -12,6 +12,20 @@ data class ChangelogEntry(
 
 val CHANGELOG = listOf(
     ChangelogEntry(
+        version = "0.22",
+        date = "05/12/2026 23:45",
+        items = listOf(
+            "Verrouillage possible en roulant, avec une confirmation qui rappelle que la trottinette peut s'arrêter brutalement.",
+            "Bluetooth : les callbacks d'une ancienne connexion ne ferment plus la nouvelle, et deux résultats de scan n'ouvrent plus deux liaisons.",
+            "Une trame refusée par la liaison n'applique plus la limite de vitesse ni la remise à zéro du trip à l'écran.",
+            "La permission de localisation est redemandée même si le Bluetooth est déjà accordé ; sans dernière position, une position courante est demandée (Android 11+) pour le phare automatique.",
+            "Désactiver « Connexion automatique » arrête le service au lieu de le laisser se reconnecter.",
+            "Nouveau protocole : le trip transmis est enregistré. Trip et odomètre sont maintenant effacés à la déconnexion.",
+            "Infos techniques : les lignes de trames de l'ancien protocole disparaissent sur le nouveau. Widget : description lisible par TalkBack sur toutes les versions.",
+            "README corrigé sur le scan filtré ; ajout de tests sur la temporisation de reconnexion et les noms d'appareils.",
+        ),
+    ),
+    ChangelogEntry(
         version = "0.21",
         date = "05/12/2026 23:26",
         items = listOf(

@@ -9,13 +9,15 @@ connus.
 ## Fonctionnalités
 
 - **Connexion automatique** en Bluetooth Low Energy dès que la trottinette s'allume, via un
-  service de premier plan (recherche sans filtre, appareil reconnu par nom ou UUID de service,
-  reconnexion avec temporisation).
+  service de premier plan (recherche filtrée sur les services ETWOW, appareil reconnu par nom,
+  reconnexion avec temporisation). Le filtre est obligatoire : Android arrête un scan sans filtre
+  dès que l'écran s'éteint.
 - **Deux protocoles** : trames historiques `55 …` (E-TWOW / GTSport) et trames `AA 55 …` de
   20 octets des modèles récents (BR2262e-s / TK / ET-WOW), détectées automatiquement.
-- **Tableau de bord** : vitesse, batterie, distance depuis l'allumage (si le firmware l'envoie),
-  odomètre total.
-- **Commandes** : verrouillage/déverrouillage (uniquement à l'arrêt), phare, klaxon, zero start,
+- **Tableau de bord** : vitesse, batterie, trip (transmis par le firmware ou cumulé depuis
+  l'odomètre), odomètre total.
+- **Commandes** : verrouillage/déverrouillage (aussi en roulant, après confirmation), phare,
+  klaxon, zero start,
   choix de la limite de vitesse (6, 20, 25 ou 42 km/h) et, sur les modèles récents, mode de
   conduite (WALK/ECO/DRIVE/SPORT).
 - **Widget** : 1×1, logo et **point** vert quand la limite est à **25 km/h** (rouge sinon, gris hors

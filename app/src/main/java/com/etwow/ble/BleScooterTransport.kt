@@ -34,6 +34,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+internal const val RETRY_MAX_MS = 30_000L
+
+internal fun nextRetryDelay(current: Long): Long = (current * 2).coerceAtMost(RETRY_MAX_MS)
+
+/** Les appareils du nouveau protocole s'annoncent avec ces préfixes (app officielle). */
+internal fun isScooterName(name: String): Boolean =
+    name.contains("E-TWOW") ||
+        name.contains("GTSport") ||
+        EtwowProtocol.NEW_PROTOCOL_NAMES.any { name.startsWith(it) }
+
 /**
  * Liaison BLE réelle (GT SE / SL / GTS).
  *
@@ -46,22 +56,13 @@ class BleScooterTransport(
 ) : ScooterTransport {
 
     private companion object {
-        const val NAME_ETWOW = "E-TWOW"
-        const val NAME_GTSPORT = "GTSport"
         const val OP_TIMEOUT_MS = 4_000L
-        const val RETRY_MAX_MS = 30_000L
         /** Scan rapide au démarrage, puis économique : une trottinette éteinte ne doit pas vider la batterie. */
         const val SCAN_FAST_MS = 30_000L
 
         val SERVICE_ETWOW: UUID = UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb")
         val SERVICE_GTSPORT: UUID = UUID.fromString("0000ff00-0000-1000-8000-00805f9b34fb")
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
-
-        /** Les appareils du nouveau protocole s'annoncent avec ces préfixes (app officielle). */
-        fun isScooterName(name: String): Boolean =
-            name.contains(NAME_ETWOW) ||
-                name.contains(NAME_GTSPORT) ||
-                EtwowProtocol.NEW_PROTOCOL_NAMES.any { name.startsWith(it) }
     }
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -114,6 +115,7 @@ class BleScooterTransport(
 
                 BluetoothAdapter.STATE_OFF -> {
                     stopScan()
+                    closeGatt()
                     listener.onConnection(Connection.Offline, null, null)
                     listener.onLog("BLE : Bluetooth désactivé")
                 }
@@ -143,11 +145,11 @@ class BleScooterTransport(
         }
     }
 
-    override fun write(frame: ByteArray) {
+    override fun write(frame: ByteArray): Boolean {
         val char = writeChar
         if (char == null) {
             listener.onLog("BLE : pas de caractéristique d'écriture, trame ignorée")
-            return
+            return false
         }
         enqueue { g ->
             listener.onLog("→ ${frame.hex()}")
@@ -162,6 +164,7 @@ class BleScooterTransport(
                 g.writeCharacteristic(char)
             }
         }
+        return true
     }
 
     private fun scan() {
@@ -262,6 +265,9 @@ class BleScooterTransport(
     }
 
     private fun connect(device: BluetoothDevice) {
+        // Deux résultats de scan rapprochés ne doivent pas ouvrir deux GATT : les callbacks du
+        // premier fermeraient le second (g !== gatt les ignore désormais).
+        if (gatt != null) return
         closeGatt()
         val dropped = synchronized(lock) {
             val count = queue.size
@@ -292,6 +298,7 @@ class BleScooterTransport(
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            if (g !== gatt) return
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
@@ -318,6 +325,7 @@ class BleScooterTransport(
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            if (g !== gatt) return
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 listener.onLog("BLE : découverte échouée ($status)")
                 closeGatt()
@@ -337,6 +345,7 @@ class BleScooterTransport(
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            if (g !== gatt) return
             finishOp()
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 val name = try {
@@ -358,6 +367,7 @@ class BleScooterTransport(
             characteristic: BluetoothGattCharacteristic,
             value: ByteArray,
         ) {
+            if (g !== gatt) return
             listener.onNotification(value)
         }
 
@@ -366,6 +376,7 @@ class BleScooterTransport(
             g: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic,
         ) {
+            if (g !== gatt) return
             characteristic.value?.let { listener.onNotification(it) }
         }
 
@@ -374,6 +385,7 @@ class BleScooterTransport(
             characteristic: BluetoothGattCharacteristic,
             status: Int,
         ) {
+            if (g !== gatt) return
             if (status != BluetoothGatt.GATT_SUCCESS) listener.onLog("BLE : écriture status $status")
             finishOp()
         }
@@ -402,7 +414,13 @@ class BleScooterTransport(
 
     private fun enableNotifications(g: BluetoothGatt, char: BluetoothGattCharacteristic) {
         try {
-            g.setCharacteristicNotification(char, true)
+            if (!g.setCharacteristicNotification(char, true)) {
+                listener.onLog("BLE : notifications non supportées par la caractéristique")
+                closeGatt()
+                listener.onConnection(Connection.Offline, null, null)
+                scheduleRetry()
+                return
+            }
             val descriptor = char.getDescriptor(CCCD)
             if (descriptor == null) {
                 listener.onLog("BLE : descripteur CCCD absent")
@@ -478,7 +496,7 @@ class BleScooterTransport(
     private fun scheduleRetry() {
         retryJob?.cancel()
         val delayMs = retryDelay
-        retryDelay = (retryDelay * 2).coerceAtMost(RETRY_MAX_MS)
+        retryDelay = nextRetryDelay(retryDelay)
         retryJob = scope.launch {
             delay(delayMs)
             if (isActive) scan()

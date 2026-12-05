@@ -41,6 +41,19 @@ object EtwowProtocol {
 
     // --- nouveau protocole : AA 55 00 0D <opcode> <action> 00 ×12 <xor> 0D ---------------
 
+    /** XOR des [count] premiers octets, tronqué à 8 bits. */
+    fun xor(bytes: ByteArray, count: Int = 18): Int {
+        var value = 0
+        for (index in 0 until minOf(count, bytes.size)) value = value xor (bytes[index].toInt() and 0xFF)
+        return value
+    }
+
+    fun xor(values: IntArray, count: Int = values.size): Int {
+        var value = 0
+        for (index in 0 until minOf(count, values.size)) value = value xor (values[index] and 0xFF)
+        return value
+    }
+
     fun newFrame(opcode: Int, action: Int): ByteArray {
         val frame = ByteArray(20)
         frame[0] = 0xAA.toByte()
@@ -49,9 +62,7 @@ object EtwowProtocol {
         frame[3] = 0x0D
         frame[4] = opcode.toByte()
         frame[5] = action.toByte()
-        var xor = 0
-        for (index in 0 until 18) xor = xor xor (frame[index].toInt() and 0xFF)
-        frame[18] = xor.toByte()
+        frame[18] = xor(frame).toByte()
         frame[19] = 0x0D
         return frame
     }
@@ -72,9 +83,7 @@ object EtwowProtocol {
         if ((bytes[0].toInt() and 0xFF) != 0xAA) return false
         if ((bytes[1].toInt() and 0xFF) != 0x55) return false
         if ((bytes[19].toInt() and 0xFF) != 0x0D) return false
-        var xor = 0
-        for (index in 0 until 18) xor = xor xor (bytes[index].toInt() and 0xFF)
-        return xor == (bytes[18].toInt() and 0xFF)
+        return xor(bytes) == (bytes[18].toInt() and 0xFF)
     }
 
     fun decode(notification: ByteArray): Telemetry? =
@@ -162,5 +171,4 @@ data class Telemetry(
     val lightOn: Boolean? get() = bit(0x10)
     val locked: Boolean? get() = bit(0x20)
     val zeroStart: Boolean? get() = bit(0x80)
-    val mode: Int? get() = speedMode
 }

@@ -108,8 +108,9 @@ private fun MainPage(onSettings: () -> Unit, onInfo: () -> Unit, onVersion: () -
     val state by ScooterBus.state.collectAsState()
     val settings = remember { Settings(context) }
     var autoLight by remember { mutableStateOf(settings.autoLight) }
+    var confirmLock by remember { mutableStateOf(false) }
     val connected = state.connection == Connection.Connected
-    val canLock = connected && state.speedKmh == 0.0
+    val moving = state.speedKmh?.let { it > 0.0 } == true
 
     Screen {
         Header(version = "v${BuildConfig.VERSION_NAME}", onVersion = onVersion)
@@ -169,7 +170,7 @@ private fun MainPage(onSettings: () -> Unit, onInfo: () -> Unit, onVersion: () -
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Metric("Batterie", state.batteryPercent?.let { "$it %" } ?: "—")
-                    Metric("Depuis l'allumage", state.tripKm?.let { "%.1f km".format(it) } ?: "—")
+                    Metric("Trip", state.tripKm?.let { "%.1f km".format(it) } ?: "—")
                     Metric("Odomètre", state.odoKm?.let { "%.1f km".format(it) } ?: "—")
                 }
             }
@@ -182,13 +183,14 @@ private fun MainPage(onSettings: () -> Unit, onInfo: () -> Unit, onVersion: () -
                 CommandToggle(
                     "Verrou",
                     active = locked,
-                    enabled = if (locked) connected else canLock,
+                    enabled = connected,
                     modifier = Modifier.weight(1f),
                 ) {
-                    ScooterService.send(
-                        context,
-                        if (locked) ScooterService.ACTION_UNLOCK else ScooterService.ACTION_LOCK,
-                    )
+                    when {
+                        locked -> ScooterService.send(context, ScooterService.ACTION_UNLOCK)
+                        moving -> confirmLock = true
+                        else -> ScooterService.send(context, ScooterService.ACTION_LOCK)
+                    }
                 }
                 CommandToggle(
                     "Phare",
@@ -207,9 +209,9 @@ private fun MainPage(onSettings: () -> Unit, onInfo: () -> Unit, onVersion: () -
                     modifier = Modifier.weight(1f),
                 ) { Text("Klaxon") }
             }
-            if (connected && state.speedKmh?.let { it > 0.0 } == true) {
+            if (connected && moving && !locked) {
                 Text(
-                    "Verrouillage impossible en roulant.",
+                    "Verrouillage en roulant : la trottinette peut s'arrêter brutalement.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                 )
@@ -303,6 +305,23 @@ private fun MainPage(onSettings: () -> Unit, onInfo: () -> Unit, onVersion: () -
         NavRow("Réglages", onSettings)
         NavRow("Informations techniques", onInfo)
     }
+
+    if (confirmLock) {
+        AlertDialog(
+            onDismissRequest = { confirmLock = false },
+            title = { Text("Verrouiller en roulant ?") },
+            text = { Text("La trottinette peut s'arrêter brutalement. Continuer ?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLock = false
+                    ScooterService.send(context, ScooterService.ACTION_LOCK)
+                }) { Text("Verrouiller") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLock = false }) { Text("Annuler") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -320,7 +339,11 @@ private fun SettingsPage(onBack: () -> Unit) {
             ToggleRow("Connexion automatique", autoConnect) {
                 autoConnect = it
                 settings.autoConnect = it
-                if (it) ScooterService.send(context, ScooterService.ACTION_START)
+                // Désactivé : le service doit s'arrêter, sinon il continue à se reconnecter.
+                ScooterService.send(
+                    context,
+                    if (it) ScooterService.ACTION_START else ScooterService.ACTION_STOP,
+                )
             }
             ToggleRow("Mode simulateur", simulator) {
                 simulator = it
@@ -333,7 +356,7 @@ private fun SettingsPage(onBack: () -> Unit) {
                 ScooterService.send(context, ScooterService.ACTION_RECONNECT)
             }
             Text(
-                "Trip et odomètre sont remis à zéro sur la trottinette : action irréversible.",
+                "Le trip est remis à zéro sur la trottinette : action irréversible.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -370,6 +393,7 @@ private fun SettingsPage(onBack: () -> Unit) {
 private fun InfoPage(onBack: () -> Unit) {
     val context = LocalContext.current
     val state by ScooterBus.state.collectAsState()
+    val logs by ScooterBus.logs.collectAsState()
 
     Screen {
         SubHeader("Informations techniques", onBack)
@@ -381,9 +405,11 @@ private fun InfoPage(onBack: () -> Unit) {
             InfoLine("Phare", yesNo(state.lightOn))
             InfoLine("Adresse", state.deviceAddress ?: "—")
             // Permet de comparer avec l'afficheur de la trottinette quand un décodage est faux.
-            InfoLine("Trame batterie", lastFrame(state.logs, 2))
-            InfoLine("Trame distance", lastFrame(state.logs, 4))
-            InfoLine("Trame type 5", lastFrame(state.logs, 5))
+            // Sur le nouveau protocole ces types n'existent pas : la ligne reste absente.
+            listOf("Trame batterie" to 2, "Trame distance" to 4, "Trame type 5" to 5).forEach { (label, type) ->
+                val frame = lastFrame(logs, type)
+                if (frame != "—") InfoLine(label, frame)
+            }
         }
         CardBox {
             Row(
@@ -391,8 +417,8 @@ private fun InfoPage(onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Trames (${state.logs.size})", fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = { copyLogs(context, state.logs) }) { Text("Copier") }
+                Text("Trames (${logs.size})", fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = { copyLogs(context, logs) }) { Text("Copier") }
             }
             val framesScroll = rememberScrollState()
             Box(
@@ -402,7 +428,7 @@ private fun InfoPage(onBack: () -> Unit) {
                     .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
             ) {
                 Text(
-                    if (state.logs.isEmpty()) "Aucune trame." else state.logs.joinToString("\n"),
+                    if (logs.isEmpty()) "Aucune trame." else logs.joinToString("\n"),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     modifier = Modifier

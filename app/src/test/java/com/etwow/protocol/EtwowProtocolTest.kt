@@ -37,7 +37,7 @@ class EtwowProtocolTest {
         val status = EtwowProtocol.decode(bytes(3, 0x10, 0x00, 0x13))!!
         assertEquals(true, status.lightOn)
         assertEquals(false, status.locked)
-        assertEquals(SpeedModes.L0_42, status.mode)
+        assertEquals(SpeedModes.L0_42, status.speedMode)
 
         // 0x2467 / 10 = 931,9 km : l'odomètre affiché par la trottinette (931).
         assertEquals(931.9, EtwowProtocol.decode(bytes(4, 0x67, 0x24, 0x8F))!!.odoKm!!, 0.0001)
@@ -74,12 +74,12 @@ class EtwowProtocolTest {
         assertEquals(true, telemetry?.locked)
         assertEquals(true, telemetry?.lightOn)
         assertEquals(false, telemetry?.zeroStart)
-        assertEquals(SpeedModes.L3_25, telemetry?.mode)
+        assertEquals(SpeedModes.L3_25, telemetry?.speedMode)
 
         val lockedOnly = EtwowProtocol.decode(bytes(3, 0x22, 0x00, 0x25))
         assertEquals(true, lockedOnly?.locked)
         assertEquals(false, lockedOnly?.lightOn)
-        assertEquals(SpeedModes.L2_20, lockedOnly?.mode)
+        assertEquals(SpeedModes.L2_20, lockedOnly?.speedMode)
 
         assertEquals(true, EtwowProtocol.decode(bytes(3, 0x80, 0x00, 0x83))?.zeroStart)
     }
@@ -164,7 +164,7 @@ class EtwowProtocolTest {
         assertNull(telemetry.locked)
         // 0x20 = DRIVE ; ce protocole ne transmet pas la limite de vitesse.
         assertEquals(2, telemetry.driveMode)
-        assertNull(telemetry.mode)
+        assertNull(telemetry.speedMode)
     }
 
     @Test

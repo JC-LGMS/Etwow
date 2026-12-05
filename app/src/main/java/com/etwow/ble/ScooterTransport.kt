@@ -16,6 +16,6 @@ interface ScooterTransport {
     fun start()
     fun stop()
 
-    /** Ignoré si la liaison n'est pas prête ; une écriture à la fois côté service. */
-    fun write(frame: ByteArray)
+    /** Rend false si la trame n'a pas pu être remise à la liaison (pas de caractéristique). */
+    fun write(frame: ByteArray): Boolean
 }

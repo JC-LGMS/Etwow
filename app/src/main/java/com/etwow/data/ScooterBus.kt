@@ -26,7 +26,6 @@ data class ScooterSnapshot(
     val pending: String? = null,
     val simulator: Boolean = false,
     val solarSummary: String? = null,
-    val logs: List<String> = emptyList(),
 )
 
 object ScooterBus {
@@ -35,11 +34,16 @@ object ScooterBus {
     private val _state = MutableStateFlow(ScooterSnapshot())
     val state: StateFlow<ScooterSnapshot> = _state
 
+    /** Journal séparé de la télémétrie : une trame ne recalcule pas tout l'état. */
+    private val _logs = MutableStateFlow<List<String>>(emptyList())
+    val logs: StateFlow<List<String>> = _logs
+
     /** Atomique : service et callbacks BLE écrivent depuis des threads différents. */
     fun update(block: (ScooterSnapshot) -> ScooterSnapshot) {
         _state.update(block)
     }
 
-    fun log(line: String) =
-        update { it.copy(logs = (it.logs + "${LocalTime.now().format(TIME)} $line").takeLast(200)) }
+    fun log(line: String) {
+        _logs.update { (it + "${LocalTime.now().format(TIME)} $line").takeLast(200) }
+    }
 }
