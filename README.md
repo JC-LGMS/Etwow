@@ -135,3 +135,19 @@ la liste de contrôle sont dans `AGENTS.md`.
 - Le mode 42 km/h est réservé à un usage privé ; la limite légale en France est 25 km/h.
 - Tension, courant et température ne seront affichés que si une trame les expose réellement ; le
   protocole public connu ne les documente pas.
+
+## Licence
+
+Copyright © 2026 Jean-Cyril Poiraud.
+
+Etwow est distribué sous **GNU Affero General Public License v3.0, et rien
+d'autre** — `AGPL-3.0-only`, pas « ou toute version ultérieure » (voir
+`LICENSE`) : usage, modification et redistribution libres, à condition de
+conserver les mentions de copyright et de mettre le code source correspondant à
+disposition — y compris quand le logiciel est proposé en service réseau.
+
+Un **usage commercial sans les obligations de l'AGPL** (intégration dans un
+produit fermé, service en ligne sans publication des sources) demande une
+**licence commerciale**, délivrée sur demande : voir `LICENSING.md`. Chaque
+fichier source porte son en-tête SPDX (`AGPL-3.0-only`), et les contributions
+sont acceptées avec signature DCO (voir `CONTRIBUTING.md`).

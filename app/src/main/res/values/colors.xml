@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Jean-Cyril Poiraud <jclgms@gmail.com> -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <resources>
     <color name="etwow_background">#0E1116</color>
     <color name="etwow_surface">#161B22</color>

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Jean-Cyril Poiraud <jclgms@gmail.com> -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Le fond ne remplit pas la cellule : une boîte fixe centrée, donc un widget plus petit. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"

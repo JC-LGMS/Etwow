@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Jean-Cyril Poiraud <jclgms@gmail.com>
+// SPDX-License-Identifier: AGPL-3.0-only
 package com.etwow.ui
 
 /**
@@ -11,6 +13,15 @@ data class ChangelogEntry(
 )
 
 val CHANGELOG = listOf(
+    ChangelogEntry(
+        version = "0.23",
+        date = "06/12/2026 01:50",
+        items = listOf(
+            "Licence AGPL-3.0-only : LICENSE, LICENSING.md (double licence commerciale sur demande) et CONTRIBUTING.md (signature DCO), section Licence du README.",
+            "En-tête SPDX de copyright et de licence dans chaque fichier source (Kotlin, XML, scripts Gradle, règles R8).",
+            "Aucun changement de comportement de l'application.",
+        ),
+    ),
     ChangelogEntry(
         version = "0.22",
         date = "05/12/2026 23:45",
